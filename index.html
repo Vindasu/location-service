@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Location Service</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-top: 0;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #f9f9f9;
+            border-left: 4px solid #4CAF50;
+            border-radius: 4px;
+            display: none;
+        }
+        .error {
+            border-left-color: #f44336;
+            background-color: #ffebee;
+        }
+        .loading {
+            color: #666;
+            font-style: italic;
+        }
+        .coordinates {
+            font-family: monospace;
+            background: #f0f0f0;
+            padding: 10px;
+            margin-top: 10px;
+            border-radius: 4px;
+        }
+        .info {
+            color: #666;
+            font-size: 14px;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Location Service</h1>
+        <p>Click the button below to get your current location. Your browser should ask for permission to access your location.</p>
+        
+        <button id="getLocationBtn" onclick="getLocation()">Get My Location</button>
+        
+        <div id="result" class="result"></div>
+        
+        <div class="info">
+            <strong>Note:</strong> This requires HTTPS in production or localhost for testing purposes. Your browser should prompt you to allow location access.
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:3000';
+
+        function showMessage(message, isError = false) {
+            const resultDiv = document.getElementById('result');
+            if (!resultDiv) {
+                console.error('Result div not found');
+                return;
+            }
+            resultDiv.className = isError ? 'result error' : 'result';
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = message;
+        }
+
+        async function getLocation() {
+            const button = document.getElementById('getLocationBtn');
+            
+            // Check if geolocation is supported
+            if (!navigator.geolocation) {
+                showMessage('<strong>Error:</strong> Geolocation is not supported by your browser', true);
+                return;
+            }
+
+            // Disable button and show loading
+            button.disabled = true;
+            showMessage('<div class="loading">Getting your location...</div>');
+
+            // Get position from browser
+            navigator.geolocation.getCurrentPosition(
+                async (position) => {
+                    const lat = position.coords.latitude;
+                    const lon = position.coords.longitude;
+                    const accuracy = position.coords.accuracy;
+
+                    try {
+                        // Send to location service
+                        const response = await fetch(`${API_URL}/location`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                            },
+                            body: JSON.stringify({ lat, lon })
+                        });
+
+                        const data = await response.json();
+
+                        if (response.ok) {
+                            const message = `
+                                <h3>Location Retrieved Successfully</h3>
+                                <div class="coordinates">
+                                    <strong>Latitude:</strong> ${data.coordinates.latitude}<br>
+                                    <strong>Longitude:</strong> ${data.coordinates.longitude}<br>
+                                    <strong>Accuracy:</strong> ±${accuracy.toFixed(0)} meters<br>
+                                    <strong>Timestamp:</strong> ${new Date(data.timestamp).toLocaleString()}
+                                </div>
+                                <p style="margin-top: 10px; font-size: 14px;">
+                                    <a href="https://www.google.com/maps?q=${lat},${lon}" target="_blank">
+                                        View on Google Maps
+                                    </a>
+                                </p>
+                            `;
+                            showMessage(message);
+                        } else {
+                            showMessage(`<strong>Error:</strong> Service error: ${data.message || 'Unknown error'}`, true);
+                        }
+                    } catch (error) {
+                        showMessage(`<strong>Error:</strong> Failed to connect to location service. Make sure the server is running on port 3000.<br><small>${error.message}</small>`, true);
+                    }
+
+                    button.disabled = false;
+                },
+                (error) => {
+                    button.disabled = false;
+                    let errorMessage = 'Unknown error occurred';
+                    
+                    switch(error.code) {
+                        case error.PERMISSION_DENIED:
+                            errorMessage = 'Location permission denied. Please allow location access in your browser settings.';
+                            break;
+                        case error.POSITION_UNAVAILABLE:
+                            errorMessage = 'Location information is unavailable.';
+                            break;
+                        case error.TIMEOUT:
+                            errorMessage = 'The request to get location timed out.';
+                            break;
+                    }
+                    
+                    showMessage(`<strong>Error:</strong> ${errorMessage}`, true);
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0
+                }
+            );
+        }
+
+        // Check if service is running on page load
+        window.addEventListener('load', async () => {
+            try {
+                const response = await fetch(`${API_URL}/health`);
+                if (!response.ok) {
+                    console.warn('Location service may not be running');
+                }
+            } catch (error) {
+                console.warn('Could not connect to location service. Make sure server.py is running.');
+            }
+        });
+    </script>
+</body>
+</html>
